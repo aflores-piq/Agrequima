@@ -290,6 +290,51 @@ unos minutos y mirar Get-ScheduledTaskInfo: LastTaskResult = 0 significa OK.
 
 
 ====================================================================
+ AGREGADO - INDICADORES (6 tablas de la base Agrequima del cliente)
+====================================================================
+
+La MISMA sincronización (sync_financiero.py) y la MISMA tarea de las 2:00 a. m.
+copian ahora también las 6 tablas del módulo Indicadores, desde la base
+Agrequima del MISMO servidor del cliente (SYNC_CONTACC_DB_SERVER) hacia sus
+copias fieles en PIQ_IA (las crea 30_copias_fieles_indicadores.sql):
+
+   vw_piq_viaticos, Carga_DTE, vw_piq_indicadores_cuidagro,
+   vw_piq_ecosistemas_cuidagro, vw_piq_resiliencia_cuidagro, vw_piq_salud_cuidagro
+
+  - Mismo patrón y mismas protecciones que Financiero: staging, reemplazo en una
+    sola transacción, no reemplaza si el origen trae 0 filas, 2 reintentos,
+    un solo log del día (logs\sync_financiero_AAAAMMDD.log).
+  - Financiero e Indicadores son INDEPENDIENTES: si falla una tabla de
+    Indicadores, o su configuración, Financiero se copia igual (y al revés); y
+    dentro de cada módulo, si una tabla falla las demás siguen.
+  - Al terminar bien las 6 deja dbo.SyncEstado con Proceso = 'Indicadores' (la
+    pantalla de inicio sigue mostrando solo la fecha de 'Financiero').
+  - NO hace falta reinstalar la tarea programada: ya ejecuta sync_financiero.py,
+    que ahora hace las dos cosas. Tampoco reiniciar el servicio.
+
+Variables NUEVAS del .env (las tres son OPCIONALES; van al final, igual que las
+de CONTACC). Si no se ponen, usa la base Agrequima con el usuario y la contraseña
+de CONTACC:
+
+   SYNC_INDICADORES_DB_NAME=Agrequima
+   SYNC_INDICADORES_DB_USER=<usuario de SOLO LECTURA de la base Agrequima>
+   SYNC_INDICADORES_DB_PASSWORD=<su contraseña>
+
+Si se pone el usuario hay que poner también la contraseña (y al revés); si no, la
+sincronización de Indicadores se niega a correr y lo dice en el log.
+
+PRIMERA CARGA (después de correr 30_copias_fieles_indicadores.sql):
+
+   powershell -ExecutionPolicy Bypass -File .\correr_sync_financiero.ps1 -Modulo Indicadores
+
+Al final muestra el resumen: las 6 tablas con estado OK y "leidas = cargadas"
+(Carga_DTE es la más grande). Para correr una sola: -Solo "Carga_DTE".
+Comprobar el origen: .\probar_conexion_origen.ps1 (lee las 8 vistas y las 6 tablas).
+Código de salida: 0 = todo OK; 1 = falló algún objeto (conserva los datos
+anteriores); 2 = configuración incompleta de algún módulo (el otro se copió igual).
+
+
+====================================================================
  CÓMO VOLVER ATRÁS SI ALGO FALLA
 ====================================================================
 

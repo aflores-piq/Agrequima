@@ -1,12 +1,16 @@
 ﻿<#
 .SYNOPSIS
-  Corre la sincronización de Financiero UNA vez, a mano, con el Python de
+  Corre la sincronización de Financiero e Indicadores UNA vez, a mano, con el Python de
   backend\.venv, y muestra el resumen del log al terminar.
 
 .DESCRIPTION
   Es lo mismo que hace la tarea programada de cada noche. Sirve para la
   PRIMERA carga (después de 17_copias_fieles_financiero.sql) y para
   refrescar los datos cuando haga falta.
+
+.PARAMETER Modulo
+  Opcional: "Financiero" o "Indicadores" para correr solo ese módulo (por defecto corre los dos).
+  Ej.: -Modulo Indicadores   (la primera copia de las 6 tablas de Indicadores)
 
 .PARAMETER Solo
   Opcional: sincronizar solo algunas vistas, separadas por coma.
@@ -23,6 +27,7 @@
 #>
 param(
     [string]$Solo = "",
+    [string]$Modulo = "",
     [string]$Raiz = "",
     [string]$Python = ""
 )
@@ -53,12 +58,13 @@ if (-not (Test-Path $Script)) {
 
 $argumentos = @($Script)
 if ($Solo) { $argumentos += @("--solo", $Solo) }
+if ($Modulo) { $argumentos += @("--modulo", $Modulo) }
 
 Write-Host ""
-Write-Host "=== Sincronización de Financiero (CONTACC -> PIQ_IA, 8 vistas) ===" -ForegroundColor Cyan
+Write-Host "=== Sincronización de PIQ_IA: Financiero (8 vistas de CONTACC) e Indicadores (6 tablas de Agrequima) ===" -ForegroundColor Cyan
 Write-Host "Inicio : $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
 Write-Host "Python : $Python"
-Write-Host "(la copia de Presupuestos, ~128.000 filas, tarda un par de minutos; es normal)"
+Write-Host "(la copia de Presupuestos, ~128.000 filas, y la de Indicadores tardan un par de minutos; es normal)"
 Write-Host ""
 
 $salida = New-Object System.Collections.ArrayList
@@ -95,7 +101,7 @@ else {
 }
 
 Write-Host ""
-if ($codigo -eq 0) { if ($Solo) { Write-Host "RESULTADO: OK - quedaron sincronizados los objetos pedidos ($Solo)." -ForegroundColor Green } else { Write-Host "RESULTADO: OK - las 8 vistas quedaron sincronizadas." -ForegroundColor Green } }
+if ($codigo -eq 0) { if ($Solo) { Write-Host "RESULTADO: OK - quedaron sincronizados los objetos pedidos ($Solo)." -ForegroundColor Green } elseif ($Modulo) { Write-Host "RESULTADO: OK - quedó sincronizado el módulo $Modulo." -ForegroundColor Green } else { Write-Host "RESULTADO: OK - las 8 vistas de Financiero y las 6 tablas de Indicadores quedaron sincronizadas." -ForegroundColor Green } }
 elseif ($codigo -eq 2) { Write-Host "RESULTADO: ERROR DE CONFIGURACIÓN - falta alguna variable en el .env (LEEME_SYNC.txt, paso 3)." -ForegroundColor Red }
 else { Write-Host "RESULTADO: CON ERRORES - revisar las líneas en rojo. Lo que falló conserva los datos anteriores." -ForegroundColor Red }
 exit $codigo
