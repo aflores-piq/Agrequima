@@ -4,7 +4,6 @@ import { useAuth } from "../auth/AuthContext";
 import { AccountMenu } from "../components/layout/AccountMenu";
 import { CampanaAvisos } from "../components/layout/CampanaAvisos";
 import { CopilotoPanel } from "./CopilotoPanel";
-import type { Pestana } from "./CopilotoPanel";
 import { IndicadoresSidebar } from "./IndicadoresSidebar";
 import { Icono } from "./iconos";
 import "./indicadores.css";
@@ -37,7 +36,6 @@ export function IndicadoresLayout() {
   const esAdministrador = sesion?.rol === "Administrador";
   const [cerrada, setCerrada] = useState(() => leerBandera(CLAVE_LATERAL, false));
   const [copilotoAbierto, setCopilotoAbierto] = useState(() => leerBandera(CLAVE_COPILOTO, true));
-  const [pestana, setPestana] = useState<Pestana>("chat");
 
   function alternarLateral() {
     setCerrada((v) => {
@@ -51,18 +49,9 @@ export function IndicadoresLayout() {
     guardarBandera(CLAVE_COPILOTO, abierto);
   }
 
-  const nombre = sesion?.nombreCompleto || sesion?.nombreUsuario || "";
-
   return (
     <div className="ind-root">
-      <IndicadoresSidebar
-        cerrada={cerrada}
-        mostrarIa={esAdministrador}
-        onVerEjemplos={() => {
-          setPestana("sugerencias");
-          fijarCopiloto(true);
-        }}
-      />
+      <IndicadoresSidebar cerrada={cerrada} />
       <div className="ind-main">
         <header className="ind-top">
           <button type="button" className="ind-btn" onClick={alternarLateral} aria-label={cerrada ? "Abrir la barra lateral" : "Cerrar la barra lateral"} title={cerrada ? "Abrir la barra lateral" : "Cerrar la barra lateral"}>
@@ -87,7 +76,7 @@ export function IndicadoresLayout() {
         <div className="ind-cuerpo">
           <Outlet />
           {esAdministrador && copilotoAbierto && (
-            <CopilotoPanel nombre={nombre} pestana={pestana} onPestana={setPestana} onCerrar={() => fijarCopiloto(false)} />
+            <CopilotoPanel onCerrar={() => fijarCopiloto(false)} />
           )}
         </div>
       </div>

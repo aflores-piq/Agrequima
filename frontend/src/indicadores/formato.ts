@@ -20,7 +20,7 @@ export function num2(n: number): string {
 export function qCorto(n: number): string {
   const abs = Math.abs(n);
   if (abs >= 1_000_000) return "Q" + (n / 1_000_000).toLocaleString(LOCALE, { maximumFractionDigits: 2 }) + "M";
-  if (abs >= 1_000) return "Q" + (n / 1_000).toLocaleString(LOCALE, { maximumFractionDigits: 0 }) + "K";
+  if (abs >= 1_000) return "Q" + (n / 1_000).toLocaleString(LOCALE, { maximumFractionDigits: 1 }) + "K";
   return "Q" + Math.round(n).toLocaleString(LOCALE);
 }
 

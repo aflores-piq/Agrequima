@@ -12,8 +12,8 @@ export function GraficaAcumulada({ datos }: { datos: AcumuladoRespuesta | null }
   const { ref, w, h } = useMedida<HTMLDivElement>();
   const [activo, setActivo] = useState<number | null>(null);
 
-  const actual = datos ? datos.serie_actual.slice(0, datos.mes) : [];
-  const anterior = datos ? datos.serie_anterior.slice(0, datos.mes) : [];
+  const actual = datos ? datos.serie_actual.slice(0, datos.mes ?? 12) : [];
+  const anterior = datos ? datos.serie_anterior.slice(0, datos.mes ?? 12) : [];
 
   const mi = { izq: 54, der: 18, arr: 14, aba: 28 };
   const ancho = Math.max(w - mi.izq - mi.der, 10);

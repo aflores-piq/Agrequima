@@ -8,7 +8,7 @@ import type { NombreIcono } from "./iconos";
 interface Pagina {
   titulo: string;
   icono: NombreIcono;
-  /** Sin ruta = todavía no existe: se muestra, pero no navega. */
+  /** Sin ruta = todavía no existe: se muestra, pero no navega (ya están las 7 páginas del PBIX). */
   ruta?: string;
 }
 
@@ -18,33 +18,24 @@ const GRUPOS: { titulo: string; paginas: Pagina[] }[] = [
     titulo: "Viáticos",
     paginas: [
       { titulo: "Resumen General", icono: "resumen", ruta: "/app/indicadores/resumen-general" },
-      { titulo: "Tecnico y tipo de gasto", icono: "tecnico" },
-      { titulo: "Registros Faltantes de Carga", icono: "registros" },
+      { titulo: "Tecnico y tipo de gasto", icono: "tecnico", ruta: "/app/indicadores/tecnico-tipo-gasto" },
+      { titulo: "Registros Faltantes de Carga", icono: "registros", ruta: "/app/indicadores/registros-faltantes" },
     ],
   },
   {
     titulo: "CuidAgro",
     paginas: [
-      { titulo: "Agricultura Sostenible", icono: "agricultura" },
-      { titulo: "Ecosistemas y Ambiente", icono: "ecosistemas" },
-      { titulo: "Resiliencia", icono: "resiliencia" },
-      { titulo: "Salud", icono: "salud" },
+      { titulo: "Agricultura Sostenible", icono: "agricultura", ruta: "/app/indicadores/agricultura-sostenible" },
+      { titulo: "Ecosistemas y Ambiente", icono: "ecosistemas", ruta: "/app/indicadores/ecosistemas-ambiente" },
+      { titulo: "Resiliencia", icono: "resiliencia", ruta: "/app/indicadores/resiliencia" },
+      { titulo: "Salud", icono: "salud", ruta: "/app/indicadores/salud" },
     ],
   },
 ];
 
 /** Barra lateral azul marino del módulo Indicadores (estilo de la imagen del nuevo diseño): logo de PronostiQ, logo de
- * Agrequima, páginas agrupadas en «Viáticos» y «CuidAgro» y, solo para el Administrador, la tarjeta «Potencia tus
- * análisis con IA». Colapsable a una franja de íconos. */
-export function IndicadoresSidebar({
-  cerrada,
-  mostrarIa,
-  onVerEjemplos,
-}: {
-  cerrada: boolean;
-  mostrarIa: boolean;
-  onVerEjemplos: () => void;
-}) {
+ * Agrequima y las páginas agrupadas en «Viáticos» y «CuidAgro». Colapsable a una franja de íconos. */
+export function IndicadoresSidebar({ cerrada }: { cerrada: boolean }) {
   return (
     <aside className={`ind-side${cerrada ? " cerrada" : ""}`} aria-label="Páginas de Indicadores">
       <div className="ind-side-marca">
@@ -80,15 +71,6 @@ export function IndicadoresSidebar({
       </nav>
 
       <div className="ind-side-pie">
-        {mostrarIa && (
-          <div className="ind-ia">
-            <Icono nombre="chispas" tam={26} />
-            <div className="titulo">Potencia tus análisis con IA</div>
-            <button type="button" onClick={onVerEjemplos}>
-              Ver ejemplos →
-            </button>
-          </div>
-        )}
         <Link to="/app" className="ind-item" data-n="Volver al menú general">
           <Icono nombre="atras" />
           <span className="etq">Volver al menú general</span>

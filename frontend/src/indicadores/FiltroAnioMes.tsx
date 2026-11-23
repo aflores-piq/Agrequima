@@ -43,7 +43,7 @@ export function FiltroAnioMes({
     };
   }, [abierto]);
 
-  const etiqueta = valor ? `${MESES[valor.mes - 1]}. ${valor.anio}` : "—";
+  const etiqueta = !valor ? "—" : valor.mes === null ? `${valor.anio}` : `${MESES[valor.mes - 1]}. ${valor.anio}`;
 
   return (
     <div className="ind-filtro" ref={contenedor}>
@@ -73,6 +73,18 @@ export function FiltroAnioMes({
               </button>
               {anioAbierto === anio && (
                 <div className="meses">
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={valor?.anio === anio && valor.mes === null}
+                    className={`mes todo${valor?.anio === anio && valor.mes === null ? " sel" : ""}`}
+                    onClick={() => {
+                      onCambiar({ anio, mes: null });
+                      setAbierto(false);
+                    }}
+                  >
+                    Todo el año
+                  </button>
                   {MESES.map((nombre, i) => {
                     const mes = i + 1;
                     const seleccionado = valor?.anio === anio && valor.mes === mes;

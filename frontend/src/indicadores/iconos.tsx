@@ -56,6 +56,30 @@ const TRAZOS: Record<string, ReactNode> = {
     </>
   ),
   // títulos de gráficas y de la página
+  flechaArriba: <path d="M12 19V5M5 12l7-7 7 7" />,
+  columnas: (
+    <>
+      <path d="M4 20h16M7 20v-8M12 20V6M17 20v-5" />
+    </>
+  ),
+  mapa: (
+    <>
+      <path d="M9 4L3 6.5v13L9 17l6 2.5 6-2.5v-13L15 7z" />
+      <path d="M9 4v13M15 7v12.5" />
+    </>
+  ),
+  hombre: (
+    <>
+      <circle cx="12" cy="5.5" r="2.6" />
+      <path d="M8 21v-7.5a4 4 0 0 1 8 0V21M12 13.5V21" />
+    </>
+  ),
+  mujer: (
+    <>
+      <circle cx="12" cy="5.5" r="2.6" />
+      <path d="M12 9.5l-4.5 8h9zM10 17.5V21M14 17.5V21" />
+    </>
+  ),
   barras: (
     <>
       <path d="M5 20V12M12 20V5M19 20v-9" />

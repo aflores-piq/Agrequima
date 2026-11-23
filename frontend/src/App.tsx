@@ -13,7 +13,10 @@ import { DashboardPresupuestosPage } from "./pages/app/DashboardPresupuestosPage
 import { DashboardImportacionesFinancieroPage } from "./pages/app/DashboardImportacionesFinancieroPage";
 import { DashboardOtroIngresoPage } from "./pages/app/DashboardOtroIngresoPage";
 import { IndicadoresLayout } from "./indicadores/IndicadoresLayout";
+import { AgriculturaSosteniblePage, EcosistemasAmbientePage, ResilienciaPage, SaludPage } from "./indicadores/CuidAgroPages";
+import { RegistrosFaltantesPage } from "./indicadores/RegistrosFaltantesPage";
 import { ResumenGeneralPage } from "./indicadores/ResumenGeneralPage";
+import { TecnicoTipoGastoPage } from "./indicadores/TecnicoTipoGastoPage";
 import { AdminLayout } from "./pages/admin/AdminLayout";
 import { CargaPlaguicidasPage } from "./pages/admin/CargaPlaguicidasPage";
 import { CargaNutrientesPage } from "./pages/admin/CargaNutrientesPage";
@@ -127,6 +130,12 @@ export default function App() {
           >
             <Route index element={<Navigate to="resumen-general" replace />} />
             <Route path="resumen-general" element={<ResumenGeneralPage />} />
+            <Route path="tecnico-tipo-gasto" element={<TecnicoTipoGastoPage />} />
+            <Route path="registros-faltantes" element={<RegistrosFaltantesPage />} />
+            <Route path="agricultura-sostenible" element={<AgriculturaSosteniblePage />} />
+            <Route path="ecosistemas-ambiente" element={<EcosistemasAmbientePage />} />
+            <Route path="resiliencia" element={<ResilienciaPage />} />
+            <Route path="salud" element={<SaludPage />} />
             <Route path="*" element={<Navigate to="resumen-general" replace />} />
           </Route>
 
