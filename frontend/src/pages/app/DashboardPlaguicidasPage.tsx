@@ -56,6 +56,9 @@ export function DashboardPlaguicidasPage() {
   // sola tarjeta, el selector solo cambia qué datos/componente se
   // dibujan adentro (ver más abajo) -- no hay dos tarjetas separadas.
   const [metricaMoleculas, setMetricaMoleculas] = useState<"cif_usd" | "kilolitros">("cif_usd");
+  // Misma métrica para la tarjeta "Top N importadores" (mismo patrón que moléculas; arranca en CIF USD para no
+  // cambiar lo que ya se veía). El backend devuelve las dos listas; esto solo elige cuál se dibuja y se exporta.
+  const [metricaImportadores, setMetricaImportadores] = useState<"cif_usd" | "kilolitros">("cif_usd");
 
   const [data, setData] = useState<DashboardPlaguicidasResponse | null>(null);
   const [cargando, setCargando] = useState(true);
@@ -174,6 +177,11 @@ export function DashboardPlaguicidasPage() {
     aplicacion: aplicacion.length ? aplicacion : undefined,
     producto: producto.length ? producto : undefined,
   };
+  // "Exportar todo" lleva el Top importadores en la métrica elegida en pantalla (solo se envía si no es la de siempre).
+  const filtrosExportTodo = {
+    ...filtrosExport,
+    metrica_importadores: metricaImportadores === "kilolitros" ? "kilolitros" : undefined,
+  };
   const sufijoArchivo = `${anioActual ?? ""}`;
 
   const dataComparacionAcumulada =
@@ -264,7 +272,7 @@ export function DashboardPlaguicidasPage() {
           <BotonExportarExcel
             theme="plaguicidas"
             endpoint="/dashboard/plaguicidas/export-todo"
-            filtros={filtrosExport}
+            filtros={filtrosExportTodo}
             nombreArchivoPorDefecto={`plaguicidas_completo_${sufijoArchivo}.xlsx`}
             etiqueta="Exportar todo"
           />
@@ -499,29 +507,88 @@ export function DashboardPlaguicidasPage() {
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <ChartCard
               theme="plaguicidas"
-              title={`Top ${data.top_importadores.length} importadores`}
-              subtitle="Por CIF USD"
+              title={`Top ${(metricaImportadores === "cif_usd" ? data.top_importadores : data.top_importadores_kilolitros).length} importadores`}
+              subtitle={metricaImportadores === "cif_usd" ? "Por CIF USD" : "Por Kilolitros"}
               exportar={
-                <BotonExportarExcel
-                  theme="plaguicidas"
-                  endpoint="/dashboard/plaguicidas/export/top-importadores"
-                  filtros={filtrosExport}
-                  nombreArchivoPorDefecto={`plaguicidas_top_importadores_${sufijoArchivo}.xlsx`}
-                />
+                // La descarga del gráfico sigue la métrica elegida (a diferencia de moléculas, aquí sí se exporta en Kilolitros).
+                metricaImportadores === "cif_usd" ? (
+                  <BotonExportarExcel
+                    theme="plaguicidas"
+                    endpoint="/dashboard/plaguicidas/export/top-importadores"
+                    filtros={filtrosExport}
+                    nombreArchivoPorDefecto={`plaguicidas_top_importadores_${sufijoArchivo}.xlsx`}
+                  />
+                ) : (
+                  <BotonExportarExcel
+                    theme="plaguicidas"
+                    endpoint="/dashboard/plaguicidas/export/top-importadores-kilolitros"
+                    filtros={filtrosExport}
+                    nombreArchivoPorDefecto={`plaguicidas_top_importadores_kilolitros_${sufijoArchivo}.xlsx`}
+                  />
+                )
               }
-              chart={<RankingBarChart theme="plaguicidas" data={data.top_importadores} />}
+              controlesExtra={
+                // Mismo patrón visual y mismas clases que el selector de "Top 20 moléculas plaguicidas".
+                <div
+                  role="group"
+                  aria-label="Cambiar métrica de Top importadores"
+                  className="flex rounded-tremor-small bg-surface-hover p-0.5 text-xs"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={metricaImportadores === "cif_usd"}
+                    onClick={() => setMetricaImportadores("cif_usd")}
+                    className={`rounded-tremor-small px-2.5 py-1 transition-colors ${
+                      metricaImportadores === "cif_usd" ? "bg-teal-600 text-white" : "text-ink-muted hover:text-ink"
+                    }`}
+                  >
+                    CIF USD
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={metricaImportadores === "kilolitros"}
+                    onClick={() => setMetricaImportadores("kilolitros")}
+                    className={`rounded-tremor-small px-2.5 py-1 transition-colors ${
+                      metricaImportadores === "kilolitros" ? "bg-teal-600 text-white" : "text-ink-muted hover:text-ink"
+                    }`}
+                  >
+                    Kilolitros
+                  </button>
+                </div>
+              }
+              chart={
+                metricaImportadores === "cif_usd" ? (
+                  <RankingBarChart theme="plaguicidas" data={data.top_importadores} />
+                ) : (
+                  <RankingBarChartKilolitros theme="plaguicidas" data={data.top_importadores_kilolitros} />
+                )
+              }
               table={
-                <SimpleDataTable
-                  sinLimiteAltura
-                  compacto="px-1 py-1 text-xs"
-                  columnas={[
-                    { header: "#", accessor: (_r, i = 0) => i + 1, align: "right" },
-                    { header: "Importador", accessor: (r) => r.etiqueta },
-                    { header: "CIF USD", accessor: (r) => formatUSDAbrev(r.cif_usd), align: "right" },
-                  ]}
-                  filas={data.top_importadores}
-                  getKey={(r) => r.etiqueta}
-                />
+                metricaImportadores === "cif_usd" ? (
+                  <SimpleDataTable
+                    sinLimiteAltura
+                    compacto="px-1 py-1 text-xs"
+                    columnas={[
+                      { header: "#", accessor: (_r, i = 0) => i + 1, align: "right" },
+                      { header: "Importador", accessor: (r) => r.etiqueta },
+                      { header: "CIF USD", accessor: (r) => formatUSDAbrev(r.cif_usd), align: "right" },
+                    ]}
+                    filas={data.top_importadores}
+                    getKey={(r) => r.etiqueta}
+                  />
+                ) : (
+                  <SimpleDataTable
+                    sinLimiteAltura
+                    compacto="px-1 py-1 text-xs"
+                    columnas={[
+                      { header: "#", accessor: (_r, i = 0) => i + 1, align: "right" },
+                      { header: "Importador", accessor: (r) => r.etiqueta },
+                      { header: "Kilolitros", accessor: (r) => formatNumeroAbrev(r.kilolitros), align: "right" },
+                    ]}
+                    filas={data.top_importadores_kilolitros}
+                    getKey={(r) => r.etiqueta}
+                  />
+                )
               }
             />
 

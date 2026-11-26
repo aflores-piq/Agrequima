@@ -123,6 +123,29 @@ PLAGUICIDAS_ELEMENTOS: dict[str, dict] = {
     },
 }
 
+# Variantes de un elemento por métrica: NO se exportan en "Exportar todo" salvo que reemplacen a la versión por CIF USD
+# (ver generar_excel_todo / exportar_plaguicidas_todo, parámetro metrica_importadores). Se piden por su nombre en
+# /plaguicidas/export/<elemento>.
+PLAGUICIDAS_ELEMENTOS_ALTERNOS: dict[str, dict] = {
+    "top-importadores-kilolitros": {
+        "titulo": "Top importadores (Kilolitros)",
+        "df": dp.df_top_importadores_kilolitros,
+        "encabezados": lambda ctx: {"etiqueta": "Importador", "kilolitros": "Kilolitros"},
+    },
+}
+
+# Para "Exportar todo": qué variante reemplaza al elemento por CIF USD según la métrica elegida en pantalla.
+METRICAS_IMPORTADORES = ("cif_usd", "kilolitros")
+
+
+def plaguicidas_elementos_para_exportar_todo(metrica_importadores: str = "cif_usd") -> dict[str, dict]:
+    """PLAGUICIDAS_ELEMENTOS con el Top importadores en la métrica elegida (una sola hoja, la que se ve en pantalla)."""
+    elementos = dict(PLAGUICIDAS_ELEMENTOS)
+    if metrica_importadores == "kilolitros":
+        elementos["top-importadores"] = PLAGUICIDAS_ELEMENTOS_ALTERNOS["top-importadores-kilolitros"]
+    return elementos
+
+
 NUTRIENTES_ELEMENTOS: dict[str, dict] = {
     "acumulado-mensual": {
         "titulo": "Comparativo acumulado",

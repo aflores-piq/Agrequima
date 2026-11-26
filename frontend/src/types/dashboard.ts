@@ -113,6 +113,7 @@ export interface DashboardPlaguicidasResponse {
   top_ingredientes: RankingItem[];
   top_ingredientes_kilolitros: RankingItemKilolitros[];
   top_importadores: RankingItem[];
+  top_importadores_kilolitros: RankingItemKilolitros[];
   top_origenes: ResumenItem[];
   tabla_nombres_comerciales: NombreComercialItem[];
   tabla_grupos: GrupoItem[];

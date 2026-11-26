@@ -295,7 +295,7 @@ def exportar_plaguicidas_elemento(
     _usuario: UsuarioToken = Depends(require_export_permission),
     _acceso: UsuarioToken = Depends(require_acceso_importaciones),
 ) -> Response:
-    registro = export_service.PLAGUICIDAS_ELEMENTOS.get(elemento)
+    registro = export_service.PLAGUICIDAS_ELEMENTOS.get(elemento) or export_service.PLAGUICIDAS_ELEMENTOS_ALTERNOS.get(elemento)
     if registro is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Elemento de exportación desconocido: {elemento}")
     ctx = construir_contexto_plaguicidas(db, anio, mes, origen, ingrediente_act, aplicacion, producto, mes_desde)
@@ -313,12 +313,13 @@ def exportar_plaguicidas_todo(
     ingrediente_act: list[str] | None = Query(None),
     aplicacion: list[str] | None = Query(None),
     producto: list[str] | None = Query(None),
+    metrica_importadores: str = Query("cif_usd", pattern="^(cif_usd|kilolitros)$", description="Métrica del Top importadores elegida en pantalla"),
     db: Session = Depends(get_db),
     _usuario: UsuarioToken = Depends(require_export_permission),
     _acceso: UsuarioToken = Depends(require_acceso_importaciones),
 ) -> Response:
     ctx = construir_contexto_plaguicidas(db, anio, mes, origen, ingrediente_act, aplicacion, producto, mes_desde)
-    contenido = export_service.generar_excel_todo(ctx, export_service.PLAGUICIDAS_ELEMENTOS)
+    contenido = export_service.generar_excel_todo(ctx, export_service.plaguicidas_elementos_para_exportar_todo(metrica_importadores))
     nombre_archivo = f"plaguicidas_completo_{ctx.anio_actual}.xlsx"
     return _respuesta_xlsx(contenido, nombre_archivo)
 

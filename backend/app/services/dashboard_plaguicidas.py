@@ -375,6 +375,26 @@ def df_top_importadores(ctx: ContextoPlaguicidas) -> pd.DataFrame:
     return _df_ranking(ctx.base_actual, Importacion.importador_efectivo, _TOP_N)
 
 
+def df_top_importadores_kilolitros(ctx: ContextoPlaguicidas) -> pd.DataFrame:
+    """Top importadores por Cantidad Unidad (Kilolitros): mismo patrón que df_top_moleculas_kilolitros (SUM(cantidad)
+    crudo, la misma medida DAX "Kilolitros" ya validada por el cliente: sin filtrar ni convertir por unidad_medida).
+
+    Misma base que df_top_importadores (ctx.base_actual: año, desde/hasta y todos los filtros) y misma empresa: la
+    homologada con COALESCE y COLLATE explícito (importador_efectivo, ver app/core/collation.py), así las variantes de una
+    misma empresa suman en una sola barra. Orden por la métrica (kilolitros desc) y, si empatan, por nombre."""
+    filas = (
+        ctx.base_actual.with_entities(Importacion.importador_efectivo, func.sum(Importacion.cantidad))
+        .filter(Importacion.importador_efectivo.isnot(None))
+        .group_by(Importacion.importador_efectivo)
+        .order_by(func.sum(Importacion.cantidad).desc(), Importacion.importador_efectivo.asc())
+        .limit(_TOP_N)
+        .all()
+    )
+    return pd.DataFrame(
+        [(fila[0], float(fila[1] or 0)) for fila in filas], columns=["etiqueta", "kilolitros"]
+    )
+
+
 def _df_resumen(query: Query, columna, cif_total: float, limite: int) -> pd.DataFrame:
     filas = (
         query.with_entities(columna, func.count(Importacion.importacionplaguicidaid), func.sum(Importacion.cif_USD))
@@ -565,6 +585,9 @@ def obtener_dashboard_plaguicidas(
         RankingItemKilolitros(**fila) for fila in df_top_moleculas_kilolitros(ctx).to_dict("records")
     ]
     top_importadores = [RankingItem(**fila) for fila in df_top_importadores(ctx).to_dict("records")]
+    top_importadores_kilolitros = [
+        RankingItemKilolitros(**fila) for fila in df_top_importadores_kilolitros(ctx).to_dict("records")
+    ]
     top_origenes = [ResumenItem(**fila) for fila in df_top_paises(ctx).to_dict("records")]
     tabla_nombres_comerciales = [
         NombreComercialItem(**fila) for fila in df_nombres_comerciales(ctx).to_dict("records")
@@ -626,6 +649,7 @@ def obtener_dashboard_plaguicidas(
         top_ingredientes=top_ingredientes,
         top_ingredientes_kilolitros=top_ingredientes_kilolitros,
         top_importadores=top_importadores,
+        top_importadores_kilolitros=top_importadores_kilolitros,
         top_origenes=top_origenes,
         tabla_nombres_comerciales=tabla_nombres_comerciales,
         tabla_grupos=tabla_grupos,

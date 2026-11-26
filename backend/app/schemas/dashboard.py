@@ -124,6 +124,7 @@ class DashboardPlaguicidasResponse(BaseModel):
     top_ingredientes: list[RankingItem]
     top_ingredientes_kilolitros: list[RankingItemKilolitros]
     top_importadores: list[RankingItem]
+    top_importadores_kilolitros: list[RankingItemKilolitros]
     top_origenes: list[ResumenItem]
     tabla_nombres_comerciales: list[NombreComercialItem]
     tabla_grupos: list[GrupoItem]
