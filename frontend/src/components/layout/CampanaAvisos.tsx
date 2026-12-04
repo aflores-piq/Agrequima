@@ -1,15 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { marcarAvisoLeido, marcarTodosLeidos, obtenerAvisos } from "../../api/avisos";
 import { mensajeError } from "../../api/client";
+import { useAuth } from "../../auth/AuthContext";
 import { formatFechaHoraGuatemala } from "../../utils/format";
 import type { Aviso } from "../../types/avisos";
 
 const REFRESCO_MS = 60_000;
+/** Único rol que ve la campanita (el backend también restringe /api/avisos a este rol). */
+const ROL_AVISOS = "Administrador";
 
 /** Campanita de avisos (arriba a la derecha). "Encendida" (color de acento y contador) cuando hay avisos sin leer; al hacer clic abre
  * el panel con la lista pendiente, LEÍDO por aviso y "Marcar todos como leídos". Cada usuario marca LEÍDO por su cuenta. Se
- * refresca al cargar, al abrir el panel y cada 60 segundos. Si falla la consulta no molesta: la campana queda como estaba. */
+ * refresca al cargar, al abrir el panel y cada 60 segundos. Si falla la consulta no molesta: la campana queda como estaba.
+ * SOLO se muestra (y solo consulta avisos) para el rol Administrador; para cualquier otro rol no se dibuja nada. */
 export function CampanaAvisos() {
+  const { sesion } = useAuth();
+  return sesion?.rol === ROL_AVISOS ? <PanelCampanaAvisos /> : null;
+}
+
+function PanelCampanaAvisos() {
   const [abierto, setAbierto] = useState(false);
   const [avisos, setAvisos] = useState<Aviso[]>([]);
   const [noLeidos, setNoLeidos] = useState(0);

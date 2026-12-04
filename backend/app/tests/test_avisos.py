@@ -1,4 +1,5 @@
-"""Avisos (campanita): permisos por rol, leído por usuario independiente, sin duplicados y generación al terminar una carga."""
+"""Avisos (campanita): solo el rol Administrador los ve (los demás roles reciben 403), leído por administrador independiente, sin duplicados y
+generación al terminar una carga (los avisos se siguen generando y conservando para todos los destinos)."""
 
 import pytest
 from sqlalchemy import text
@@ -46,97 +47,109 @@ def limpio():
 
 # ---------------------------------------------------------------------------------------------
 
+def _estado_403(client, headers) -> list[int]:
+    """Códigos de los tres endpoints de /avisos para estas credenciales."""
+    return [
+        client.get("/api/avisos", headers=headers).status_code,
+        client.post("/api/avisos/leer-todos", headers=headers).status_code,
+        client.post("/api/avisos/1/leido", headers=headers).status_code,
+    ]
+
+
+def _lecturas_de_roles_no_administradores() -> int:
+    with engine.connect() as conn:
+        return conn.execute(text(
+            "SELECT COUNT(*) FROM dbo.AvisosLeidos l JOIN dbo.Usuarios u ON u.UsuarioId = l.UsuarioId "
+            "WHERE u.NombreUsuario IN ('test_usuario', 'test_admin_usuarios', 'test_usuario_sin_importaciones')"
+        )).scalar()
+
+
 def test_solo_usuarios_autenticados(client):
     assert client.get("/api/avisos").status_code == 401
     assert client.post("/api/avisos/leer-todos").status_code == 401
     assert client.post("/api/avisos/1/leido").status_code == 401
 
 
-def test_visibilidad_por_rol(client, limpio, admin_headers, usuario_headers, admin_usuarios_headers, usuario_sin_importaciones_headers):
+def test_solo_el_administrador_ve_los_avisos(client, limpio, admin_headers, usuario_headers, admin_usuarios_headers, usuario_sin_importaciones_headers):
+    """Listar, leer y leer-todos quedan restringidos al rol Administrador: Usuario y Administrador de Usuarios reciben 403."""
     assert _crear("Todos", "Para todos", "t1") and _crear("Administrador", "Solo administrador", "a1")
-    admin = _lista(client, admin_headers)
-    assert {a["referencia"] for a in _mios(admin)} == {"t1", "a1"}
-    # Administrador de Usuarios (administrador del cliente): 'Todos' y 'Administrador', igual que el Administrador
-    assert {a["referencia"] for a in _mios(_lista(client, admin_usuarios_headers))} == {"t1", "a1"}
-    # Usuario normal: solo 'Todos'
-    assert {a["referencia"] for a in _mios(_lista(client, usuario_headers))} == {"t1"}
-    assert {a["referencia"] for a in _mios(_lista(client, usuario_sin_importaciones_headers))} == {"t1"}
-    # El conteo de no leídos coincide con la lista
-    for headers in (admin_headers, usuario_headers):
-        d = _lista(client, headers)
-        assert d["no_leidos"] == len(d["avisos"]) or d["no_leidos"] > len(d["avisos"])      # la lista tiene tope de 100
+    assert {a["referencia"] for a in _mios(_lista(client, admin_headers))} == {"t1", "a1"}
+    antes = _lecturas_de_roles_no_administradores()
+    for headers in (usuario_headers, admin_usuarios_headers, usuario_sin_importaciones_headers):
+        assert _estado_403(client, headers) == [403, 403, 403]
+    assert _lecturas_de_roles_no_administradores() == antes       # lo que no puede ver tampoco lo puede marcar: no se registra ninguna lectura
+    d = _lista(client, admin_headers)
+    assert d["no_leidos"] == len(d["avisos"]) or d["no_leidos"] > len(d["avisos"])      # la lista tiene tope de 100
 
 
-def test_avisos_de_importaciones_no_los_ve_quien_no_tiene_acceso(client, limpio, usuario_headers, usuario_sin_importaciones_headers):
+def test_las_cargas_siguen_generando_avisos_aunque_el_usuario_no_los_vea(client, limpio, usuario_headers):
+    """Los avisos se siguen creando y conservando en dbo.Avisos (solo cambia quién los ve)."""
+    assert _crear("Todos", "Se sigue generando", "g1")
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT COUNT(*) FROM dbo.Avisos WHERE Tipo = :t AND Referencia = 'g1'"), {"t": TIPO}).scalar() == 1
+    assert client.get("/api/avisos", headers=usuario_headers).status_code == 403
+
+
+def test_avisos_de_importaciones_siguen_filtrados_por_acceso_a_importaciones():
+    """Defensa en profundidad del servicio (aunque hoy solo el Administrador llegue a él): sin AccesoImportaciones no se ven los avisos de ese módulo."""
+    from app.core.db import SessionLocal
+    from app.services import avisos as svc
     with engine.begin() as conn:
         crear_aviso(conn, "Importaciones.TestAviso", "Elemento nuevo de importaciones", "Todos", "TestAviso:imp")
     try:
-        assert any(a["referencia"] == "TestAviso:imp" for a in _lista(client, usuario_headers)["avisos"])
-        assert not any(a["referencia"] == "TestAviso:imp" for a in _lista(client, usuario_sin_importaciones_headers)["avisos"])
-        # ni siquiera puede marcarlo (no debe deducir que existe)
-        with engine.connect() as conn:
-            aid = conn.execute(text("SELECT AvisoId FROM dbo.Avisos WHERE Referencia = 'TestAviso:imp'")).scalar()
-        assert client.post(f"/api/avisos/{aid}/leido", headers=usuario_sin_importaciones_headers).status_code == 404
+        with SessionLocal() as db:
+            uid = db.execute(text("SELECT UsuarioId FROM dbo.Usuarios WHERE NombreUsuario = 'test_usuario_sin_importaciones'")).scalar()
+            assert not any(a["referencia"] == "TestAviso:imp" for a in svc.listar_avisos(db, uid, "Usuario")["avisos"])
+            assert svc.marcar_leido(db, uid, "Usuario", db.execute(text("SELECT AvisoId FROM dbo.Avisos WHERE Referencia = 'TestAviso:imp'")).scalar()) is False
+            db.rollback()
     finally:
         _borrar_avisos("Importaciones.TestAviso")
         _borrar_avisos("TestAviso:imp")
 
 
-def test_leido_es_independiente_por_usuario(client, limpio, admin_headers, usuario_headers):
+def test_leido_es_independiente_por_administrador(client, limpio, admin_headers, admin_sin_exportar_headers):
+    """Cada Administrador marca LEÍDO por su cuenta."""
     _crear("Todos", "Aviso común", "c1")
-    aid = _mios(_lista(client, usuario_headers), "c1")[0]["aviso_id"]
-    antes_admin = _lista(client, admin_headers)["no_leidos"]
-    antes_usuario = _lista(client, usuario_headers)["no_leidos"]
+    aid = _mios(_lista(client, admin_headers), "c1")[0]["aviso_id"]
+    antes_a = _lista(client, admin_headers)["no_leidos"]
+    antes_b = _lista(client, admin_sin_exportar_headers)["no_leidos"]
 
-    r = client.post(f"/api/avisos/{aid}/leido", headers=usuario_headers)
-    assert r.status_code == 200 and r.json()["no_leidos"] == antes_usuario - 1
-    # Para el usuario desaparece de pendientes (pero está con incluir_leidos); para el administrador sigue sin leer
-    assert not _mios(_lista(client, usuario_headers), "c1")
-    leido = _mios(_lista(client, usuario_headers, incluir_leidos=True), "c1")
+    r = client.post(f"/api/avisos/{aid}/leido", headers=admin_headers)
+    assert r.status_code == 200 and r.json()["no_leidos"] == antes_a - 1
+    assert not _mios(_lista(client, admin_headers), "c1")
+    leido = _mios(_lista(client, admin_headers, incluir_leidos=True), "c1")
     assert len(leido) == 1 and leido[0]["leido"] is True
-    assert _lista(client, admin_headers)["no_leidos"] == antes_admin
-    assert _mios(_lista(client, admin_headers), "c1")[0]["leido"] is False
+    assert _lista(client, admin_sin_exportar_headers)["no_leidos"] == antes_b           # el otro administrador sigue con el suyo sin leer
+    assert _mios(_lista(client, admin_sin_exportar_headers), "c1")[0]["leido"] is False
     # Marcarlo otra vez no falla ni cuenta doble
-    assert client.post(f"/api/avisos/{aid}/leido", headers=usuario_headers).status_code == 200
+    assert client.post(f"/api/avisos/{aid}/leido", headers=admin_headers).status_code == 200
     with engine.connect() as conn:
         assert conn.execute(text("SELECT COUNT(*) FROM dbo.AvisosLeidos WHERE AvisoId = :a"), {"a": aid}).scalar() == 1
 
 
-def test_usuario_no_puede_marcar_aviso_del_administrador_ni_inexistente(client, limpio, admin_headers, usuario_headers, admin_usuarios_headers):
+def test_marcar_inexistente_da_404_y_el_resto_de_roles_403(client, limpio, admin_headers, usuario_headers, admin_usuarios_headers):
     _crear("Administrador", "Solo admin", "a2")
     aid = _mios(_lista(client, admin_headers), "a2")[0]["aviso_id"]
-    assert client.post(f"/api/avisos/{aid}/leido", headers=usuario_headers).status_code == 404
-    # el Administrador de Usuarios sí lo recibe y lo marca por su cuenta (el del Administrador sigue sin leer)
-    assert client.post(f"/api/avisos/{aid}/leido", headers=admin_usuarios_headers).status_code == 200
-    assert not _mios(_lista(client, admin_usuarios_headers), "a2")
-    assert _mios(_lista(client, admin_headers), "a2")[0]["leido"] is False
-    assert client.post("/api/avisos/999999999/leido", headers=usuario_headers).status_code == 404
+    assert client.post(f"/api/avisos/{aid}/leido", headers=usuario_headers).status_code == 403
+    assert client.post(f"/api/avisos/{aid}/leido", headers=admin_usuarios_headers).status_code == 403
+    assert not _mios(_lista(client, admin_headers, incluir_leidos=True), "a2")[0]["leido"]
+    assert client.post("/api/avisos/999999999/leido", headers=admin_headers).status_code == 404
     assert client.post(f"/api/avisos/{aid}/leido", headers=admin_headers).status_code == 200
 
 
-def test_leer_todos_solo_afecta_a_ese_usuario(client, limpio, admin_headers, usuario_headers):
+def test_leer_todos_solo_afecta_a_ese_administrador(client, limpio, admin_headers, admin_sin_exportar_headers):
     _crear("Todos", "Uno", "x1")
     _crear("Todos", "Dos", "x2")
     _crear("Administrador", "Tres", "x3")
-    r = client.post("/api/avisos/leer-todos", headers=usuario_headers)
-    assert r.status_code == 200 and r.json()["marcados"] >= 2 and r.json()["no_leidos"] == 0
-    assert _lista(client, usuario_headers)["avisos"] == []
-    admin = _lista(client, admin_headers)                                  # el administrador sigue con los suyos sin leer
+    r = client.post("/api/avisos/leer-todos", headers=admin_sin_exportar_headers)
+    assert r.status_code == 200 and r.json()["marcados"] >= 3 and r.json()["no_leidos"] == 0
+    assert _lista(client, admin_sin_exportar_headers)["avisos"] == []
+    admin = _lista(client, admin_headers)                                  # el otro administrador sigue con los suyos sin leer
     assert {a["referencia"] for a in _mios(admin)} == {"x1", "x2", "x3"}
     assert client.post("/api/avisos/leer-todos", headers=admin_headers).json()["no_leidos"] == 0
     assert _lista(client, admin_headers)["avisos"] == []
     # leer todos otra vez no marca nada
     assert client.post("/api/avisos/leer-todos", headers=admin_headers).json()["marcados"] == 0
-
-
-def test_leer_todos_del_administrador_de_usuarios_incluye_los_del_administrador(client, limpio, admin_headers, admin_usuarios_headers):
-    _crear("Todos", "Uno", "y1")
-    _crear("Administrador", "Dos", "y2")
-    assert {a["referencia"] for a in _mios(_lista(client, admin_usuarios_headers))} == {"y1", "y2"}
-    r = client.post("/api/avisos/leer-todos", headers=admin_usuarios_headers)
-    assert r.status_code == 200 and r.json()["marcados"] >= 2 and r.json()["no_leidos"] == 0
-    assert _lista(client, admin_usuarios_headers)["avisos"] == []
-    assert {a["referencia"] for a in _mios(_lista(client, admin_headers))} == {"y1", "y2"}      # el Administrador sigue con los suyos sin leer
 
 
 def test_no_se_duplica_el_mismo_aviso(limpio):
