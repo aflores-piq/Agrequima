@@ -761,7 +761,7 @@ export function DashboardPlaguicidasPage() {
                 onChange={cambiarMesDetalle}
                 opciones={[
                   { value: "", label: "Todos" },
-                  ...data.detalle.meses.map((m) => ({ value: String(m.mes), label: `${MESES_LARGOS[m.mes - 1]} (${m.filas})` })),
+                  ...data.detalle.meses.map((m) => ({ value: String(m.mes), label: MESES_LARGOS[m.mes - 1] })),
                 ]}
               />
             </div>
