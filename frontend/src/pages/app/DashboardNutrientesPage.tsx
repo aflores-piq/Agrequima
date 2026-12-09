@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ProgressBar, Title, Text } from "@tremor/react";
 import { obtenerDashboardNutrientes, obtenerOpcionesNutrientes } from "../../api/dashboard";
 import { mensajeError } from "../../api/client";
-import { FilterMultiCombobox, FilterYearMonth } from "../../components/filters/PowerBiFilter";
+import { FilterMultiCombobox, FilterSelect, FilterYearMonth } from "../../components/filters/PowerBiFilter";
 import { KpiCard } from "../../components/KpiCard";
 import { ChartCard } from "../../components/ChartCard";
 import { BotonExportarExcel } from "../../components/BotonExportarExcel";
@@ -42,6 +42,13 @@ export function DashboardNutrientesPage() {
   const [filasDetalle, setFilasDetalle] = useState<DetalleLicenciaNutriente[]>([]);
   const [bloqueDetalle, setBloqueDetalle] = useState(1);
   const [cargandoMasFilas, setCargandoMasFilas] = useState(false);
+  // Selector «Mes» propio de la tabla de detalle ("" = Todos los meses del rango). Solo cambia la tabla (y su Excel): los
+  // gráficos y tarjetas no se vuelven a pedir ni cambian. `totalDetalle` es el total de filas de lo que muestra la tabla.
+  const [mesDetalle, setMesDetalle] = useState("");
+  const [totalDetalle, setTotalDetalle] = useState(0);
+  const [cargandoDetalle, setCargandoDetalle] = useState(false);
+  // Número de la última petición del detalle: una respuesta que llega tarde (otro mes o filtros ya cambiados) se descarta.
+  const peticionDetalle = useRef(0);
 
   useEffect(() => {
     obtenerOpcionesNutrientes().then(setOpciones).catch(() => {});
@@ -50,6 +57,7 @@ export function DashboardNutrientesPage() {
   useEffect(() => {
     let cancelado = false;
     setCargando(true);
+    peticionDetalle.current += 1;
     obtenerDashboardNutrientes({
       anio: anio ? Number(anio) : undefined,
       mes: mes ? Number(mes) : undefined,
@@ -60,6 +68,7 @@ export function DashboardNutrientesPage() {
       componente,
       pagina: 1,
       tamanoPagina: TAMANO_BLOQUE_DETALLE,
+      mesDetalle: mesDetalle ? Number(mesDetalle) : undefined,
     })
       .then((res) => {
         if (cancelado) return;
@@ -67,6 +76,13 @@ export function DashboardNutrientesPage() {
         setError(null);
         setFilasDetalle(res.detalle.filas);
         setBloqueDetalle(1);
+        setTotalDetalle(res.detalle.total);
+        setCargandoDetalle(false);
+        // Si con los filtros nuevos el mes elegido en la tabla ya no tiene filas (queda fuera del rango), vuelve a «Todos».
+        if (mesDetalle && !res.detalle.meses.some((m) => String(m.mes) === mesDetalle)) {
+          setMesDetalle("");
+          cargarPrimerBloqueDetalle("");
+        }
         if (!anio) setAnio(String(res.anio_actual));
         if (!mes) setMes(String(res.mes_seleccionado));
         // Si al cambiar de año el mes ya elegido queda fuera del rango
@@ -87,9 +103,44 @@ export function DashboardNutrientesPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [anio, mes, mesDesde, origen, nombreComercial, nombreComercialRaw, componente]);
 
+  // Primer bloque del detalle para el mes elegido ("" = todos), con los filtros vigentes; reinicia la tabla al primer bloque.
+  function cargarPrimerBloqueDetalle(mesElegido: string) {
+    peticionDetalle.current += 1;
+    const peticion = peticionDetalle.current;
+    setCargandoDetalle(true);
+    obtenerDashboardNutrientes({
+      anio: anio ? Number(anio) : undefined,
+      mes: mes ? Number(mes) : undefined,
+      mesDesde: Number(mesDesde),
+      origen,
+      nombreComercial,
+      nombreComercialRaw,
+      componente,
+      pagina: 1,
+      tamanoPagina: TAMANO_BLOQUE_DETALLE,
+      mesDetalle: mesElegido ? Number(mesElegido) : undefined,
+    })
+      .then((res) => {
+        if (peticion !== peticionDetalle.current) return;
+        setFilasDetalle(res.detalle.filas);
+        setBloqueDetalle(1);
+        setTotalDetalle(res.detalle.total);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (peticion === peticionDetalle.current) setCargandoDetalle(false);
+      });
+  }
+
+  function cambiarMesDetalle(v: string) {
+    setMesDetalle(v);
+    cargarPrimerBloqueDetalle(v);
+  }
+
   function cargarMasFilasDetalle() {
     setCargandoMasFilas(true);
     const siguienteBloque = bloqueDetalle + 1;
+    const peticion = peticionDetalle.current;
     obtenerDashboardNutrientes({
       anio: anio ? Number(anio) : undefined,
       mes: mes ? Number(mes) : undefined,
@@ -100,8 +151,10 @@ export function DashboardNutrientesPage() {
       componente,
       pagina: siguienteBloque,
       tamanoPagina: TAMANO_BLOQUE_DETALLE,
+      mesDetalle: mesDetalle ? Number(mesDetalle) : undefined,
     })
       .then((res) => {
+        if (peticion !== peticionDetalle.current) return;
         setFilasDetalle((prev) => [...prev, ...res.detalle.filas]);
         setBloqueDetalle(siguienteBloque);
       })
@@ -126,6 +179,7 @@ export function DashboardNutrientesPage() {
     // resuelve al recargar con `mes` vacío).
     setMesDesde("1");
     setMes("");
+    setMesDetalle("");
     setOrigen([]);
     setNombreComercial([]);
     setNombreComercialRaw([]);
@@ -148,6 +202,9 @@ export function DashboardNutrientesPage() {
     origen: origen.length ? origen : undefined,
     componente: componente.length ? componente : undefined,
   };
+  // El Excel de la tabla de detalle lleva el mes elegido en su selector (sin mes: todos los del rango); los Excel de los
+  // gráficos y «Exportar todo» no lo usan.
+  const filtrosExportDetalle = { ...filtrosExport, mes_detalle: mesDetalle ? Number(mesDetalle) : undefined };
   const sufijoArchivo = `${anioActual ?? ""}`;
 
   const dataComparacionAcumulada =
@@ -497,27 +554,42 @@ export function DashboardNutrientesPage() {
               <BotonExportarExcel
                 theme="nutrientes"
                 endpoint="/dashboard/nutrientes/export/detalle"
-                filtros={filtrosExport}
+                filtros={filtrosExportDetalle}
                 nombreArchivoPorDefecto={`nutrientes_detalle_${sufijoArchivo}.xlsx`}
               />
             </div>
-            <ScrollDataTable
-              columnas={[
-                { header: "Aduana", accessor: (r) => r.aduana ?? "—" },
-                { header: "No. licencia", accessor: (r) => r.no_licencia ?? "—" },
-                { header: "No. registro", accessor: (r) => r.no_registro ?? "—" },
-                { header: "Nombre comercial", accessor: (r) => r.nombre_comercial ?? "—" },
-                { header: "Empresa importadora", accessor: (r) => r.empresa_importadora ?? "—" },
-                { header: "Fecha de emisión", accessor: (r) => r.fecha_emision ?? "—" },
-                { header: "Unidad", accessor: (r) => r.unidad ?? "—" },
-              ]}
-              filas={filasDetalle}
-              total={data.detalle.total}
-              cargandoMas={cargandoMasFilas}
-              hayMas={filasDetalle.length < data.detalle.total}
-              onCargarMas={cargarMasFilasDetalle}
-              getKey={(r, i) => `${r.no_licencia}-${i}`}
-            />
+            <div className="mb-3 w-52">
+              <FilterSelect
+                label="Mes"
+                theme="orange"
+                value={mesDetalle}
+                onChange={cambiarMesDetalle}
+                opciones={[
+                  { value: "", label: "Todos" },
+                  ...data.detalle.meses.map((m) => ({ value: String(m.mes), label: `${MESES_LARGOS[m.mes - 1]} (${m.filas})` })),
+                ]}
+              />
+            </div>
+            <div className={cargandoDetalle ? "opacity-60 transition-opacity" : "transition-opacity"}>
+              <ScrollDataTable
+                columnas={[
+                  { header: "Aduana", accessor: (r) => r.aduana ?? "—" },
+                  { header: "No. licencia", accessor: (r) => r.no_licencia ?? "—" },
+                  { header: "No. registro", accessor: (r) => r.no_registro ?? "—" },
+                  { header: "Nombre comercial", accessor: (r) => r.nombre_comercial ?? "—" },
+                  { header: "Empresa importadora", accessor: (r) => r.empresa_importadora ?? "—" },
+                  { header: "Fecha de emisión", accessor: (r) => r.fecha_emision ?? "—" },
+                  { header: "Mes", accessor: (r) => (r.mes ? MESES_LARGOS[r.mes - 1] : "—") },
+                  { header: "Unidad", accessor: (r) => r.unidad ?? "—" },
+                ]}
+                filas={filasDetalle}
+                total={totalDetalle}
+                cargandoMas={cargandoMasFilas}
+                hayMas={filasDetalle.length < totalDetalle}
+                onCargarMas={cargarMasFilasDetalle}
+                getKey={(r, i) => `${r.no_licencia}-${i}`}
+              />
+            </div>
           </div>
         </>
       )}

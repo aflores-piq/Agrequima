@@ -51,6 +51,7 @@ class KpisPlaguicidas(BaseModel):
 
 
 class DetalleTransaccionPlaguicida(BaseModel):
+    mes: int | None = None  # 1-12, sale de la fecha de la fila (columna "Mes" de la tabla)
     # Todas las columnas reales de dbo.Importacion / el archivo fuente
     # (sección 7 de la guía: "y más columnas al hacer scroll horizontal"),
     # salvo fechamod/userid (metadata interna de auditoría de carga, no
@@ -79,11 +80,21 @@ class DetalleTransaccionPlaguicida(BaseModel):
     codigo_agrupador: str | None
 
 
+class MesDetalle(BaseModel):
+    """Filas del detalle de un mes (1-12) dentro del rango y los filtros vigentes; alimenta el selector "Mes" de la tabla."""
+    mes: int
+    filas: int
+
+
 class PaginaDetallePlaguicidas(BaseModel):
     total: int
     pagina: int
     tamano_pagina: int
     filas: list[DetalleTransaccionPlaguicida]
+    # Mes elegido en el selector de la tabla (None = todos los meses del rango) y filas por mes del rango, SIEMPRE sin
+    # acotar por ese mes (así el selector conserva sus opciones y cantidades al elegir uno).
+    mes_detalle: int | None = None
+    meses: list[MesDetalle] = []
 
 
 class NombreComercialItem(BaseModel):
@@ -142,6 +153,7 @@ class KpisNutrientes(BaseModel):
 
 
 class DetalleLicenciaNutriente(BaseModel):
+    mes: int | None = None  # 1-12, sale de la fecha de emisión (columna "Mes" de la tabla)
     aduana: str | None
     no_licencia: str | None
     no_registro: str | None
@@ -156,6 +168,8 @@ class PaginaDetalleNutrientes(BaseModel):
     pagina: int
     tamano_pagina: int
     filas: list[DetalleLicenciaNutriente]
+    mes_detalle: int | None = None
+    meses: list[MesDetalle] = []
 
 
 class FormulaComponenteItem(BaseModel):

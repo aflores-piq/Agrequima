@@ -232,6 +232,48 @@ export function FilterYear({
   );
 }
 
+/** Filtro de UNA sola elección (<select>) con el mismo envoltorio que los demás filtros del dashboard (cabecera de color +
+ * control oscuro). Lo usa el selector «Mes» de la tabla de detalle, que vive encima de la tabla y no en la fila de filtros. */
+export function FilterSelect({
+  label,
+  value,
+  onChange,
+  opciones,
+  theme = "teal",
+  className = "",
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  opciones: { value: string; label: string }[];
+  theme?: FilterTheme;
+  className?: string;
+}) {
+  const { wrapper, header } = TEMAS[theme];
+  return (
+    <div className={`${wrapper} ${className}`}>
+      <div className={header}>{label}</div>
+      <div className="px-1.5 pb-1.5">
+        <div className="relative">
+          <select
+            value={value}
+            onChange={(e: ChangeEvent<HTMLSelectElement>) => onChange(e.target.value)}
+            className={CONTROL_CLASS}
+            aria-label={label}
+          >
+            {opciones.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+          <Chevron />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function Checkbox({ marcado }: { marcado: boolean }) {
   return (
     <span

@@ -27,6 +27,7 @@ from app.schemas.dashboard import (
     DetalleLicenciaNutriente,
     FormulaComponenteItem,
     KpisNutrientes,
+    MesDetalle,
     OpcionesFiltroNutrientes,
     PaginaDetalleNutrientes,
     RankingItem,
@@ -204,6 +205,29 @@ class ContextoNutrientes:
     base_anterior: Query
     cif_total: float
     base_para_anio: Any  # Callable[[int], Query] — mismos filtros/tope de mes, año arbitrario
+    # Mes elegido en el selector propio de la tabla "Detalle de licencias" (None = todos los del rango). Solo lo usan el detalle
+    # y su Excel (base_detalle / df_detalle); gráficos, tarjetas y demás tablas siguen con base_actual.
+    mes_detalle: int | None = None
+
+
+def base_detalle(ctx: ContextoNutrientes) -> Query:
+    """Filas del detalle: las del rango y los filtros vigentes, acotadas además al mes del selector de la tabla si hay uno."""
+    query = ctx.base_actual
+    if ctx.mes_detalle:
+        query = query.filter(extract("month", NutrienteActivo.FechaEmision) == ctx.mes_detalle)
+    return query
+
+
+def filas_por_mes(ctx: ContextoNutrientes) -> list[MesDetalle]:
+    """Cuántas filas tiene cada mes del rango y los filtros vigentes (sin acotar por el mes del selector)."""
+    mes_expr = extract("month", NutrienteActivo.FechaEmision)
+    filas = (
+        ctx.base_actual.with_entities(mes_expr, func.count(NutrienteActivo.nutrienteid))
+        .group_by(mes_expr)
+        .order_by(mes_expr)
+        .all()
+    )
+    return [MesDetalle(mes=int(m), filas=int(n)) for m, n in filas if m is not None]
 
 
 def construir_contexto_nutrientes(
@@ -215,6 +239,7 @@ def construir_contexto_nutrientes(
     componente: list[str] | None,
     nombre_comercial_raw: list[str] | None,
     mes_desde: int | None = None,
+    mes_detalle: int | None = None,
 ) -> ContextoNutrientes:
     anio_actual = anio or _anio_default(db)
     anio_anterior = anio_actual - 1
@@ -258,6 +283,7 @@ def construir_contexto_nutrientes(
         base_anterior=base_anterior,
         cif_total=cif_total,
         base_para_anio=_base,
+        mes_detalle=mes_detalle,
     )
 
 
@@ -491,7 +517,7 @@ def df_detalle(ctx: ContextoNutrientes) -> pd.DataFrame:
     usa el endpoint de exportación; el endpoint JSON del dashboard pagina
     esta misma query base (ctx.base_actual) por separado para el scroll
     continuo, sin traer miles de filas a Python en cada bloque."""
-    filas = ctx.base_actual.order_by(
+    filas = base_detalle(ctx).order_by(
         NutrienteActivo.FechaEmision.desc(), NutrienteActivo.nutrienteid.desc()
     ).all()
     return sin_nan(pd.DataFrame(
@@ -517,9 +543,10 @@ def obtener_dashboard_nutrientes(
     tamano_pagina: int,
     nombre_comercial_raw: list[str] | None = None,
     mes_desde: int | None = None,
+    mes_detalle: int | None = None,
 ) -> DashboardNutrientesResponse:
     ctx = construir_contexto_nutrientes(
-        db, anio, mes, nombre_comercial, origen, componente, nombre_comercial_raw, mes_desde
+        db, anio, mes, nombre_comercial, origen, componente, nombre_comercial_raw, mes_desde, mes_detalle
     )
 
     kpis = _kpis_nutrientes(ctx)
@@ -543,9 +570,9 @@ def obtener_dashboard_nutrientes(
 
     # --- Tabla detalle paginada (SQL-side OFFSET/LIMIT, independiente de
     # df_detalle: ver nota en esa función) ---
-    total_detalle = ctx.base_actual.with_entities(func.count(NutrienteActivo.nutrienteid)).scalar() or 0
+    total_detalle = base_detalle(ctx).with_entities(func.count(NutrienteActivo.nutrienteid)).scalar() or 0
     filas_detalle = (
-        ctx.base_actual.order_by(NutrienteActivo.FechaEmision.desc(), NutrienteActivo.nutrienteid.desc())
+        base_detalle(ctx).order_by(NutrienteActivo.FechaEmision.desc(), NutrienteActivo.nutrienteid.desc())
         .offset((pagina - 1) * tamano_pagina)
         .limit(tamano_pagina)
         .all()
@@ -554,8 +581,11 @@ def obtener_dashboard_nutrientes(
         total=total_detalle,
         pagina=pagina,
         tamano_pagina=tamano_pagina,
+        mes_detalle=ctx.mes_detalle,
+        meses=filas_por_mes(ctx),
         filas=[
             DetalleLicenciaNutriente(
+                mes=fila.FechaEmision.month if fila.FechaEmision else None,
                 aduana=fila.AduanadeIngreso,
                 no_licencia=fila.No_Licencia,
                 no_registro=fila.No_Registro,

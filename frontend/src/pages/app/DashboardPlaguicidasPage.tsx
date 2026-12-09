@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ProgressBar, Title, Text } from "@tremor/react";
 import { obtenerDashboardPlaguicidas, obtenerOpcionesPlaguicidas } from "../../api/dashboard";
 import { mensajeError } from "../../api/client";
-import { FilterMultiCombobox, FilterYearMonth } from "../../components/filters/PowerBiFilter";
+import { FilterMultiCombobox, FilterSelect, FilterYearMonth } from "../../components/filters/PowerBiFilter";
 import { KpiCard } from "../../components/KpiCard";
 import { ChartCard } from "../../components/ChartCard";
 import { BotonExportarExcel } from "../../components/BotonExportarExcel";
@@ -67,6 +67,13 @@ export function DashboardPlaguicidasPage() {
   const [filasDetalle, setFilasDetalle] = useState<DetalleTransaccionPlaguicida[]>([]);
   const [bloqueDetalle, setBloqueDetalle] = useState(1);
   const [cargandoMasFilas, setCargandoMasFilas] = useState(false);
+  // Selector «Mes» propio de la tabla de detalle ("" = Todos los meses del rango). Solo cambia la tabla (y su Excel): los
+  // gráficos y tarjetas no se vuelven a pedir ni cambian. `totalDetalle` es el total de filas de lo que muestra la tabla.
+  const [mesDetalle, setMesDetalle] = useState("");
+  const [totalDetalle, setTotalDetalle] = useState(0);
+  const [cargandoDetalle, setCargandoDetalle] = useState(false);
+  // Número de la última petición del detalle: una respuesta que llega tarde (otro mes o filtros ya cambiados) se descarta.
+  const peticionDetalle = useRef(0);
 
   useEffect(() => {
     obtenerOpcionesPlaguicidas().then(setOpciones).catch(() => {});
@@ -75,6 +82,7 @@ export function DashboardPlaguicidasPage() {
   useEffect(() => {
     let cancelado = false;
     setCargando(true);
+    peticionDetalle.current += 1;
     obtenerDashboardPlaguicidas({
       anio: anio ? Number(anio) : undefined,
       mes: mes ? Number(mes) : undefined,
@@ -85,6 +93,7 @@ export function DashboardPlaguicidasPage() {
       producto,
       pagina: 1,
       tamanoPagina: TAMANO_BLOQUE_DETALLE,
+      mesDetalle: mesDetalle ? Number(mesDetalle) : undefined,
     })
       .then((res) => {
         if (cancelado) return;
@@ -92,6 +101,13 @@ export function DashboardPlaguicidasPage() {
         setError(null);
         setFilasDetalle(res.detalle.filas);
         setBloqueDetalle(1);
+        setTotalDetalle(res.detalle.total);
+        setCargandoDetalle(false);
+        // Si con los filtros nuevos el mes elegido en la tabla ya no tiene filas (queda fuera del rango), vuelve a «Todos».
+        if (mesDetalle && !res.detalle.meses.some((m) => String(m.mes) === mesDetalle)) {
+          setMesDetalle("");
+          cargarPrimerBloqueDetalle("");
+        }
         // Si el usuario no fijó año/mes explícitos, reflejar en los
         // selectores los valores por defecto que resolvió el backend
         // (el mes por defecto es independiente por dashboard, ver
@@ -116,9 +132,44 @@ export function DashboardPlaguicidasPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [anio, mes, mesDesde, origen, aplicacion, ingredienteAct, producto]);
 
+  // Primer bloque del detalle para el mes elegido ("" = todos), con los filtros vigentes; reinicia la tabla al primer bloque.
+  function cargarPrimerBloqueDetalle(mesElegido: string) {
+    peticionDetalle.current += 1;
+    const peticion = peticionDetalle.current;
+    setCargandoDetalle(true);
+    obtenerDashboardPlaguicidas({
+      anio: anio ? Number(anio) : undefined,
+      mes: mes ? Number(mes) : undefined,
+      mesDesde: Number(mesDesde),
+      origen,
+      aplicacion,
+      ingredienteAct,
+      producto,
+      pagina: 1,
+      tamanoPagina: TAMANO_BLOQUE_DETALLE,
+      mesDetalle: mesElegido ? Number(mesElegido) : undefined,
+    })
+      .then((res) => {
+        if (peticion !== peticionDetalle.current) return;
+        setFilasDetalle(res.detalle.filas);
+        setBloqueDetalle(1);
+        setTotalDetalle(res.detalle.total);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (peticion === peticionDetalle.current) setCargandoDetalle(false);
+      });
+  }
+
+  function cambiarMesDetalle(v: string) {
+    setMesDetalle(v);
+    cargarPrimerBloqueDetalle(v);
+  }
+
   function cargarMasFilasDetalle() {
     setCargandoMasFilas(true);
     const siguienteBloque = bloqueDetalle + 1;
+    const peticion = peticionDetalle.current;
     obtenerDashboardPlaguicidas({
       anio: anio ? Number(anio) : undefined,
       mes: mes ? Number(mes) : undefined,
@@ -129,8 +180,10 @@ export function DashboardPlaguicidasPage() {
       producto,
       pagina: siguienteBloque,
       tamanoPagina: TAMANO_BLOQUE_DETALLE,
+      mesDetalle: mesDetalle ? Number(mesDetalle) : undefined,
     })
       .then((res) => {
+        if (peticion !== peticionDetalle.current) return;
         setFilasDetalle((prev) => [...prev, ...res.detalle.filas]);
         setBloqueDetalle(siguienteBloque);
       })
@@ -155,6 +208,7 @@ export function DashboardPlaguicidasPage() {
     // resuelve al recargar con `mes` vacío).
     setMesDesde("1");
     setMes("");
+    setMesDetalle("");
     setOrigen([]);
     setAplicacion([]);
     setIngredienteAct([]);
@@ -182,6 +236,9 @@ export function DashboardPlaguicidasPage() {
     ...filtrosExport,
     metrica_importadores: metricaImportadores === "kilolitros" ? "kilolitros" : undefined,
   };
+  // El Excel de la tabla de detalle lleva el mes elegido en su selector (sin mes: todos los del rango); los Excel de los
+  // gráficos y «Exportar todo» no lo usan.
+  const filtrosExportDetalle = { ...filtrosExport, mes_detalle: mesDetalle ? Number(mesDetalle) : undefined };
   const sufijoArchivo = `${anioActual ?? ""}`;
 
   const dataComparacionAcumulada =
@@ -692,41 +749,56 @@ export function DashboardPlaguicidasPage() {
               <BotonExportarExcel
                 theme="plaguicidas"
                 endpoint="/dashboard/plaguicidas/export/detalle"
-                filtros={filtrosExport}
+                filtros={filtrosExportDetalle}
                 nombreArchivoPorDefecto={`plaguicidas_detalle_${sufijoArchivo}.xlsx`}
               />
             </div>
-            <ScrollDataTable
-              columnas={[
-                { header: "Año", accessor: (r) => r.anio ?? "—" },
-                { header: "Fecha", accessor: (r) => r.fecha ?? "—" },
-                { header: "Recibo interno", accessor: (r) => r.recibointerno ?? "—" },
-                { header: "Serie SAT", accessor: (r) => r.serie_sat ?? "—" },
-                { header: "Número recibo SAT", accessor: (r) => r.numero_recibo_sat ?? "—" },
-                { header: "Aplicación", accessor: (r) => r.aplicacion ?? "—" },
-                { header: "Empresa importadora", accessor: (r) => r.importador ?? "—" },
-                { header: "Nombre comercial", accessor: (r) => r.producto ?? "—" },
-                { header: "Ingrediente activo", accessor: (r) => r.ingrediente_act ?? "—" },
-                { header: "Cantidad", accessor: (r) => (r.cantidad != null ? formatNumber(r.cantidad) : "—"), align: "right" },
-                { header: "Unidad", accessor: (r) => r.unidad_medida ?? "—" },
-                { header: "CIF USD", accessor: (r) => (r.cif_usd != null ? formatUSDAbrev(r.cif_usd) : "—"), align: "right" },
-                { header: "CIF Q", accessor: (r) => (r.cif_q != null ? formatQAbrev(r.cif_q) : "—"), align: "right" },
-                { header: "Porcentaje", accessor: (r) => (r.porcentaje != null ? `${r.porcentaje}%` : "—"), align: "right" },
-                { header: "Exportador", accessor: (r) => r.exportador ?? "—" },
-                { header: "Origen", accessor: (r) => r.origen ?? "—" },
-                { header: "Tipo de cambio", accessor: (r) => r.tipo_cambio ?? "—" },
-                { header: "Institución", accessor: (r) => r.institucion ?? "—" },
-                { header: "UMSP", accessor: (r) => r.umsp ?? "—", align: "right" },
-                { header: "Grupo", accessor: (r) => r.grupo ?? "—" },
-                { header: "Código agrupador", accessor: (r) => r.codigo_agrupador ?? "—" },
-              ]}
-              filas={filasDetalle}
-              total={data.detalle.total}
-              cargandoMas={cargandoMasFilas}
-              hayMas={filasDetalle.length < data.detalle.total}
-              onCargarMas={cargarMasFilasDetalle}
-              getKey={(r, i) => `${r.recibointerno}-${i}`}
-            />
+            <div className="mb-3 w-52">
+              <FilterSelect
+                label="Mes"
+                theme="teal"
+                value={mesDetalle}
+                onChange={cambiarMesDetalle}
+                opciones={[
+                  { value: "", label: "Todos" },
+                  ...data.detalle.meses.map((m) => ({ value: String(m.mes), label: `${MESES_LARGOS[m.mes - 1]} (${m.filas})` })),
+                ]}
+              />
+            </div>
+            <div className={cargandoDetalle ? "opacity-60 transition-opacity" : "transition-opacity"}>
+              <ScrollDataTable
+                columnas={[
+                  { header: "Año", accessor: (r) => r.anio ?? "—" },
+                  { header: "Fecha", accessor: (r) => r.fecha ?? "—" },
+                  { header: "Mes", accessor: (r) => (r.mes ? MESES_LARGOS[r.mes - 1] : "—") },
+                  { header: "Recibo interno", accessor: (r) => r.recibointerno ?? "—" },
+                  { header: "Serie SAT", accessor: (r) => r.serie_sat ?? "—" },
+                  { header: "Número recibo SAT", accessor: (r) => r.numero_recibo_sat ?? "—" },
+                  { header: "Aplicación", accessor: (r) => r.aplicacion ?? "—" },
+                  { header: "Empresa importadora", accessor: (r) => r.importador ?? "—" },
+                  { header: "Nombre comercial", accessor: (r) => r.producto ?? "—" },
+                  { header: "Ingrediente activo", accessor: (r) => r.ingrediente_act ?? "—" },
+                  { header: "Cantidad", accessor: (r) => (r.cantidad != null ? formatNumber(r.cantidad) : "—"), align: "right" },
+                  { header: "Unidad", accessor: (r) => r.unidad_medida ?? "—" },
+                  { header: "CIF USD", accessor: (r) => (r.cif_usd != null ? formatUSDAbrev(r.cif_usd) : "—"), align: "right" },
+                  { header: "CIF Q", accessor: (r) => (r.cif_q != null ? formatQAbrev(r.cif_q) : "—"), align: "right" },
+                  { header: "Porcentaje", accessor: (r) => (r.porcentaje != null ? `${r.porcentaje}%` : "—"), align: "right" },
+                  { header: "Exportador", accessor: (r) => r.exportador ?? "—" },
+                  { header: "Origen", accessor: (r) => r.origen ?? "—" },
+                  { header: "Tipo de cambio", accessor: (r) => r.tipo_cambio ?? "—" },
+                  { header: "Institución", accessor: (r) => r.institucion ?? "—" },
+                  { header: "UMSP", accessor: (r) => r.umsp ?? "—", align: "right" },
+                  { header: "Grupo", accessor: (r) => r.grupo ?? "—" },
+                  { header: "Código agrupador", accessor: (r) => r.codigo_agrupador ?? "—" },
+                ]}
+                filas={filasDetalle}
+                total={totalDetalle}
+                cargandoMas={cargandoMasFilas}
+                hayMas={filasDetalle.length < totalDetalle}
+                onCargarMas={cargarMasFilasDetalle}
+                getKey={(r, i) => `${r.recibointerno}-${i}`}
+              />
+            </div>
           </div>
         </>
       )}

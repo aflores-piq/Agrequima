@@ -75,12 +75,13 @@ def dashboard_plaguicidas(
     producto: list[str] | None = Query(None),
     pagina: int = Query(1, ge=1),
     tamano_pagina: int = Query(50, ge=1, le=200),
+    mes_detalle: int | None = Query(None, ge=1, le=12, description="Mes elegido en el selector de la tabla de detalle; sin él, todos los meses del rango"),
     db: Session = Depends(get_db),
     _usuario: UsuarioToken = Depends(get_current_user),
     _acceso: UsuarioToken = Depends(require_acceso_importaciones),
 ) -> DashboardPlaguicidasResponse:
     return obtener_dashboard_plaguicidas(
-        db, anio, mes, origen, ingrediente_act, aplicacion, producto, pagina, tamano_pagina, mes_desde
+        db, anio, mes, origen, ingrediente_act, aplicacion, producto, pagina, tamano_pagina, mes_desde, mes_detalle
     )
 
 
@@ -104,12 +105,13 @@ def dashboard_nutrientes(
     nombre_comercial_raw: list[str] | None = Query(None),
     pagina: int = Query(1, ge=1),
     tamano_pagina: int = Query(50, ge=1, le=200),
+    mes_detalle: int | None = Query(None, ge=1, le=12, description="Mes elegido en el selector de la tabla de detalle; sin él, todos los meses del rango"),
     db: Session = Depends(get_db),
     _usuario: UsuarioToken = Depends(get_current_user),
     _acceso: UsuarioToken = Depends(require_acceso_importaciones),
 ) -> DashboardNutrientesResponse:
     return obtener_dashboard_nutrientes(
-        db, anio, mes, nombre_comercial, origen, componente, pagina, tamano_pagina, nombre_comercial_raw, mes_desde
+        db, anio, mes, nombre_comercial, origen, componente, pagina, tamano_pagina, nombre_comercial_raw, mes_desde, mes_detalle
     )
 
 
@@ -291,6 +293,7 @@ def exportar_plaguicidas_elemento(
     ingrediente_act: list[str] | None = Query(None),
     aplicacion: list[str] | None = Query(None),
     producto: list[str] | None = Query(None),
+    mes_detalle: int | None = Query(None, ge=1, le=12, description="Mes elegido en el selector de la tabla de detalle; sin él, todos los meses del rango"),
     db: Session = Depends(get_db),
     _usuario: UsuarioToken = Depends(require_export_permission),
     _acceso: UsuarioToken = Depends(require_acceso_importaciones),
@@ -298,9 +301,12 @@ def exportar_plaguicidas_elemento(
     registro = export_service.PLAGUICIDAS_ELEMENTOS.get(elemento) or export_service.PLAGUICIDAS_ELEMENTOS_ALTERNOS.get(elemento)
     if registro is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Elemento de exportación desconocido: {elemento}")
-    ctx = construir_contexto_plaguicidas(db, anio, mes, origen, ingrediente_act, aplicacion, producto, mes_desde)
+    # mes_detalle solo lo usa el elemento "detalle" (el Excel de la tabla); los demás elementos ignoran el campo.
+    ctx = construir_contexto_plaguicidas(db, anio, mes, origen, ingrediente_act, aplicacion, producto, mes_desde, mes_detalle)
     contenido = export_service.generar_excel_elemento(ctx, registro)
-    nombre_archivo = f"plaguicidas_{elemento.replace('-', '_')}_{ctx.anio_actual}.xlsx"
+    # El Excel del detalle de un solo mes lo dice en el nombre (…_mes03.xlsx); sin mes elegido queda como siempre.
+    sufijo_mes = f"_mes{ctx.mes_detalle:02d}" if elemento == "detalle" and ctx.mes_detalle else ""
+    nombre_archivo = f"plaguicidas_{elemento.replace('-', '_')}_{ctx.anio_actual}{sufijo_mes}.xlsx"
     return _respuesta_xlsx(contenido, nombre_archivo)
 
 
@@ -334,6 +340,7 @@ def exportar_nutrientes_elemento(
     origen: list[str] | None = Query(None),
     componente: list[str] | None = Query(None),
     nombre_comercial_raw: list[str] | None = Query(None),
+    mes_detalle: int | None = Query(None, ge=1, le=12, description="Mes elegido en el selector de la tabla de detalle; sin él, todos los meses del rango"),
     db: Session = Depends(get_db),
     _usuario: UsuarioToken = Depends(require_export_permission),
     _acceso: UsuarioToken = Depends(require_acceso_importaciones),
@@ -341,11 +348,14 @@ def exportar_nutrientes_elemento(
     registro = export_service.NUTRIENTES_ELEMENTOS.get(elemento)
     if registro is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Elemento de exportación desconocido: {elemento}")
+    # mes_detalle solo lo usa el elemento "detalle" (el Excel de la tabla); los demás elementos ignoran el campo.
     ctx = construir_contexto_nutrientes(
-        db, anio, mes, nombre_comercial, origen, componente, nombre_comercial_raw, mes_desde
+        db, anio, mes, nombre_comercial, origen, componente, nombre_comercial_raw, mes_desde, mes_detalle
     )
     contenido = export_service.generar_excel_elemento(ctx, registro)
-    nombre_archivo = f"nutrientes_{elemento.replace('-', '_')}_{ctx.anio_actual}.xlsx"
+    # El Excel del detalle de un solo mes lo dice en el nombre (…_mes03.xlsx); sin mes elegido queda como siempre.
+    sufijo_mes = f"_mes{ctx.mes_detalle:02d}" if elemento == "detalle" and ctx.mes_detalle else ""
+    nombre_archivo = f"nutrientes_{elemento.replace('-', '_')}_{ctx.anio_actual}{sufijo_mes}.xlsx"
     return _respuesta_xlsx(contenido, nombre_archivo)
 
 

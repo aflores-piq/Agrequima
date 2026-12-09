@@ -45,6 +45,7 @@ export interface KpisPlaguicidas {
 }
 
 export interface DetalleTransaccionPlaguicida {
+  mes: number | null;
   anio: number | null;
   fecha: string | null;
   recibointerno: string | null;
@@ -68,11 +69,19 @@ export interface DetalleTransaccionPlaguicida {
   codigo_agrupador: string | null;
 }
 
+/** Filas del detalle de un mes (1-12) dentro del rango y los filtros vigentes: opciones del selector «Mes» de la tabla. */
+export interface MesDetalle {
+  mes: number;
+  filas: number;
+}
+
 export interface PaginaDetallePlaguicidas {
   total: number;
   pagina: number;
   tamano_pagina: number;
   filas: DetalleTransaccionPlaguicida[];
+  mes_detalle: number | null;
+  meses: MesDetalle[];
 }
 
 export interface NombreComercialItem {
@@ -128,6 +137,7 @@ export interface KpisNutrientes {
 }
 
 export interface DetalleLicenciaNutriente {
+  mes: number | null;
   aduana: string | null;
   no_licencia: string | null;
   no_registro: string | null;
@@ -142,6 +152,8 @@ export interface PaginaDetalleNutrientes {
   pagina: number;
   tamano_pagina: number;
   filas: DetalleLicenciaNutriente[];
+  mes_detalle: number | null;
+  meses: MesDetalle[];
 }
 
 export interface FormulaComponenteItem {
@@ -182,6 +194,8 @@ export interface DashboardFiltrosPlaguicidas {
   producto?: string[];
   pagina?: number;
   tamanoPagina?: number;
+  /** Mes (1-12) elegido en el selector de la tabla de detalle; sin él, todos los del rango. Solo afecta al detalle. */
+  mesDetalle?: number;
 }
 
 export interface DashboardFiltrosNutrientes {
@@ -194,6 +208,8 @@ export interface DashboardFiltrosNutrientes {
   componente?: string[];
   pagina?: number;
   tamanoPagina?: number;
+  /** Mes (1-12) elegido en el selector de la tabla de detalle; sin él, todos los del rango. Solo afecta al detalle. */
+  mesDetalle?: number;
 }
 
 export interface OpcionesFiltroPlaguicidas {

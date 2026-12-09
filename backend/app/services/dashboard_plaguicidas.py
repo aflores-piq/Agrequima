@@ -29,6 +29,7 @@ from app.schemas.dashboard import (
     DetalleTransaccionPlaguicida,
     GrupoItem,
     KpisPlaguicidas,
+    MesDetalle,
     NombreComercialItem,
     OpcionesFiltroPlaguicidas,
     PaginaDetallePlaguicidas,
@@ -165,6 +166,38 @@ class ContextoPlaguicidas:
     base_anterior: Query
     cif_total: float
     base_para_anio: Any  # Callable[[int], Query] — mismos filtros/tope de mes, año arbitrario
+    # Mes elegido en el selector propio de la tabla de detalle (None = todos los del rango). Solo lo usan el detalle y su Excel
+    # (base_detalle / df_detalle); gráficos, tarjetas y demás tablas siguen con base_actual.
+    mes_detalle: int | None = None
+
+
+def base_detalle(ctx: ContextoPlaguicidas) -> Query:
+    """Filas del detalle: las del rango y los filtros vigentes, acotadas además al mes del selector de la tabla si hay uno."""
+    query = ctx.base_actual
+    if ctx.mes_detalle:
+        query = query.filter(_mes_expr() == ctx.mes_detalle)
+    return query
+
+
+def filas_por_mes(ctx: ContextoPlaguicidas) -> list[MesDetalle]:
+    """Cuántas filas tiene cada mes del rango y los filtros vigentes (sin acotar por el mes del selector)."""
+    mes_expr = _mes_expr()
+    filas = (
+        ctx.base_actual.with_entities(mes_expr, func.count(Importacion.importacionplaguicidaid))
+        .group_by(mes_expr)
+        .order_by(mes_expr)
+        .all()
+    )
+    return [MesDetalle(mes=int(m), filas=int(n)) for m, n in filas if m is not None]
+
+
+def _mes_de_fecha(fecha: str | None) -> int | None:
+    """Mes (1-12) de una fecha 'YYYY/MM/DD' (formato que deja el ETL); None si no se puede leer."""
+    try:
+        mes = int(str(fecha)[5:7])
+    except (TypeError, ValueError):
+        return None
+    return mes if 1 <= mes <= 12 else None
 
 
 def construir_contexto_plaguicidas(
@@ -176,6 +209,7 @@ def construir_contexto_plaguicidas(
     aplicacion: list[str] | None,
     producto: list[str] | None,
     mes_desde: int | None = None,
+    mes_detalle: int | None = None,
 ) -> ContextoPlaguicidas:
     anio_actual = anio or _anio_default(db)
     anio_anterior = anio_actual - 1
@@ -209,6 +243,7 @@ def construir_contexto_plaguicidas(
         base_anterior=base_anterior,
         cif_total=cif_total,
         base_para_anio=_base,
+        mes_detalle=mes_detalle,
     )
 
 
@@ -527,7 +562,7 @@ def df_detalle(ctx: ContextoPlaguicidas) -> pd.DataFrame:
     usa el endpoint de exportación; el endpoint JSON del dashboard pagina
     esta misma query base (ctx.base_actual) por separado para el scroll
     continuo, sin traer miles de filas a Python en cada bloque."""
-    filas = ctx.base_actual.order_by(
+    filas = base_detalle(ctx).order_by(
         Importacion.fecha.desc(), Importacion.importacionplaguicidaid.desc()
     ).all()
     return sin_nan(pd.DataFrame(
@@ -567,8 +602,9 @@ def obtener_dashboard_plaguicidas(
     pagina: int,
     tamano_pagina: int,
     mes_desde: int | None = None,
+    mes_detalle: int | None = None,
 ) -> DashboardPlaguicidasResponse:
-    ctx = construir_contexto_plaguicidas(db, anio, mes, origen, ingrediente_act, aplicacion, producto, mes_desde)
+    ctx = construir_contexto_plaguicidas(db, anio, mes, origen, ingrediente_act, aplicacion, producto, mes_desde, mes_detalle)
 
     kpis = _kpis_plaguicidas(ctx)
 
@@ -596,9 +632,9 @@ def obtener_dashboard_plaguicidas(
 
     # --- Tabla detalle paginada (SQL-side OFFSET/LIMIT, independiente de
     # df_detalle: ver nota en esa función) ---
-    total_detalle = ctx.base_actual.with_entities(func.count(Importacion.importacionplaguicidaid)).scalar() or 0
+    total_detalle = base_detalle(ctx).with_entities(func.count(Importacion.importacionplaguicidaid)).scalar() or 0
     filas_detalle = (
-        ctx.base_actual.order_by(Importacion.fecha.desc(), Importacion.importacionplaguicidaid.desc())
+        base_detalle(ctx).order_by(Importacion.fecha.desc(), Importacion.importacionplaguicidaid.desc())
         .offset((pagina - 1) * tamano_pagina)
         .limit(tamano_pagina)
         .all()
@@ -607,8 +643,11 @@ def obtener_dashboard_plaguicidas(
         total=total_detalle,
         pagina=pagina,
         tamano_pagina=tamano_pagina,
+        mes_detalle=ctx.mes_detalle,
+        meses=filas_por_mes(ctx),
         filas=[
             DetalleTransaccionPlaguicida(
+                mes=_mes_de_fecha(fila.fecha),
                 anio=fila.anio,
                 fecha=fila.fecha,
                 recibointerno=fila.recibointerno,

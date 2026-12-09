@@ -32,6 +32,7 @@ export async function obtenerDashboardPlaguicidas(
       producto: filtros.producto?.length ? filtros.producto : undefined,
       pagina: filtros.pagina ?? 1,
       tamano_pagina: filtros.tamanoPagina ?? 50,
+      mes_detalle: filtros.mesDetalle,
     },
   });
   return data;
@@ -51,6 +52,7 @@ export async function obtenerDashboardNutrientes(
       componente: filtros.componente?.length ? filtros.componente : undefined,
       pagina: filtros.pagina ?? 1,
       tamano_pagina: filtros.tamanoPagina ?? 50,
+      mes_detalle: filtros.mesDetalle,
     },
   });
   return data;

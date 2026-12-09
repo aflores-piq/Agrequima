@@ -79,7 +79,7 @@ export function ScrollDataTable<T>({
           </TableBody>
         </Table>
       </div>
-      <p className="mt-2 text-center text-xs text-ink-faint">
+      <p className="mt-3 text-center text-sm font-medium text-ink">
         {cargandoMas
           ? "Cargando más filas…"
           : hayMas
